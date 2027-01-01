@@ -198,8 +198,24 @@ pub fn utc_ticks() -> i64 {
     (f.dwHighDateTime as i64) << 32 | f.dwLowDateTime as i64
 }
 
+pub fn is_desktop(h: HWND) -> bool {
+    let mut name = [0u16; 32];
+    let n = unsafe { GetClassNameW(h, &mut name) } as usize;
+    ["WorkerW", "Progman"].contains(&String::from_utf16_lossy(&name[..n]).as_str())
+}
+
 /// A full-screen game, video, or presentation is in front.
 pub fn fullscreen() -> bool {
+    // The desktop, Task View, and touchpad gestures also fill the screen for a moment.
+    let owner = |h| unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        pid
+    };
+    let front = unsafe { GetForegroundWindow() };
+    if front.is_invalid() || owner(front) == owner(unsafe { GetShellWindow() }) {
+        return false;
+    }
     unsafe { SHQueryUserNotificationState() }
         .is_ok_and(|s| s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE)
 }
@@ -214,10 +230,8 @@ pub fn maximized() -> bool {
             if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || MonitorFromWindow(h, MONITOR_DEFAULTTONULL) != main {
                 continue;
             }
-            let mut name = [0u16; 32];
-            let n = GetClassNameW(h, &mut name) as usize;
             // Win+D raises the desktop above the other windows.
-            if ["WorkerW", "Progman"].contains(&String::from_utf16_lossy(&name[..n]).as_str()) {
+            if is_desktop(h) {
                 return false;
             }
             // Not app windows: panels and overlays, and dialogs, which belong to the window below them.

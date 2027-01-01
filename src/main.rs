@@ -41,12 +41,13 @@ use std::time::{Duration, Instant};
 use store::{Data, Idle, Page, Speed, Task, Theme};
 use windows::core::{w, Result, BOOL, PCWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_EXCLUDED_FROM_PEEK};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -179,7 +180,8 @@ pub struct App {
     hidden: bool,
     /// A maximized app is in front, so the closed island slips behind the top edge. News still shows.
     pub covered: bool,
-    last_cover: Instant,
+    /// None: check at the next wake-up.
+    last_cover: Option<Instant>,
     animate: bool,
     start: Instant,
     last_frame: Instant,
@@ -319,7 +321,7 @@ impl App {
             shown: (0, 0),
             hidden: false,
             covered: false,
-            last_cover: now,
+            last_cover: None,
             animate: on.as_bool(),
             start: now,
             last_frame: now,
@@ -780,8 +782,8 @@ impl App {
         if self.change_at.is_some_and(|t| now >= t) {
             self.set_open(!self.open);
         }
-        if now - self.last_cover >= COVER {
-            self.last_cover = now;
+        if self.last_cover.is_none_or(|t| now - t >= COVER) {
+            self.last_cover = Some(now);
             let covered = self.data.hide_maximized && maximized();
             self.dirty |= std::mem::replace(&mut self.covered, covered) != covered;
         }
@@ -1344,7 +1346,19 @@ fn popup(class: PCWSTR, proc: WNDPROC, extra: WINDOW_EX_STYLE) -> Result<HWND> {
         let c = WNDCLASSW { lpfnWndProc: proc, hInstance: inst.into(), hCursor: LoadCursorW(None, IDC_ARROW)?, lpszClassName: class, ..Default::default() };
         RegisterClassW(&c);
         let style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | extra;
-        CreateWindowExW(style, class, w!("Holm"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None)
+        let hwnd = CreateWindowExW(style, class, w!("Holm"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None)?;
+        // Stays visible while Windows previews the desktop.
+        let on = BOOL(1);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_EXCLUDED_FROM_PEEK, (&raw const on).cast(), 4);
+        Ok(hwnd)
+    }
+}
+
+/// Another window came to the front, or the order of the windows changed.
+extern "system" fn reordered(_: HWINEVENTHOOK, event: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
+    if event == EVENT_SYSTEM_FOREGROUND || hwnd == unsafe { GetDesktopWindow() } {
+        widget::keep();
+        with_app(|a| a.last_cover = None);
     }
 }
 
@@ -1494,6 +1508,9 @@ fn run() -> Result<()> {
         std::thread::spawn(move || wallpaper::run(painter_rx, p));
         std::thread::spawn(move || sysmon::run(open, post));
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        for event in [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_REORDER] {
+            SetWinEventHook(event, event, None, Some(reordered), 0, 0, WINEVENT_OUTOFCONTEXT);
+        }
         let mut msg = MSG::default();
         loop {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {

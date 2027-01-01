@@ -20,8 +20,6 @@ struct Widget {
     gfx: Gfx,
     /// What was drawn last.
     shown: Option<Look>,
-    /// Raised above the desktop because of "Show desktop" (Win+D).
-    raised: bool,
 }
 
 #[derive(PartialEq)]
@@ -46,6 +44,15 @@ pub fn close() {
     if let Some(w) = WIDGET.take() {
         let _ = unsafe { DestroyWindow(w.hwnd) };
     }
+}
+
+/// The order of the windows on screen changed.
+pub fn keep() {
+    WIDGET.with(|w| {
+        if let Ok(Some(w)) = w.try_borrow().as_deref() {
+            w.keep_place();
+        }
+    });
 }
 
 /// Once per second: create, draw, or close according to the settings.
@@ -75,9 +82,7 @@ fn create() -> Result<Widget> {
         let gfx = Gfx::new()?;
         let hwnd = popup(w!("Holm.Desktop"), Some(wndproc), WS_EX_TRANSPARENT)?;
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let mut w = Widget { hwnd, gfx, shown: None, raised: false };
-        w.order(None);
-        Ok(w)
+        Ok(Widget { hwnd, gfx, shown: None })
     }
 }
 
@@ -117,32 +122,25 @@ fn ridge(d: f32) -> f32 {
 }
 
 impl Widget {
-    /// Right above `desktop`, or behind every window. Not HWND_TOPMOST: the widget would show through apps being opened.
-    fn order(&mut self, desktop: Option<HWND>) {
-        self.raised = desktop.is_some();
+    /// Right on the desktop, so behind every window. "Show desktop" raises the desktop above the windows, and the widget goes with it.
+    /// Not HWND_TOPMOST: the widget would show through apps being opened.
+    fn keep_place(&self) {
         unsafe {
-            let after = desktop.map_or(HWND_BOTTOM, |d| GetWindow(d, GW_HWNDPREV).unwrap_or(HWND_TOP));
-            let _ = SetWindowPos(self.hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-    }
-
-    /// Win+D raises the desktop above all normal windows, this widget included.
-    fn keep_place(&mut self) {
-        unsafe {
-            let front = GetForegroundWindow();
-            let mut name = [0u16; 32];
-            let n = GetClassNameW(front, &mut name) as usize;
-            let desktop = ["WorkerW", "Progman"].contains(&String::from_utf16_lossy(&name[..n]).as_str());
-            if self.raised && !desktop {
-                self.order(None);
-            } else if !self.raised && desktop {
-                let mut above = GetWindow(self.hwnd, GW_HWNDPREV);
-                while let Ok(h) = above {
-                    if h == front {
-                        return self.order(Some(front));
-                    }
-                    above = GetWindow(h, GW_HWNDPREV);
+            let (mut next, mut above) = (GetTopWindow(None), None);
+            while let Ok(h) = next {
+                next = GetWindow(h, GW_HWNDNEXT);
+                if !IsWindowVisible(h).as_bool() {
+                    continue;
                 }
+                if !sys::is_desktop(h) {
+                    above = Some(h);
+                    continue;
+                }
+                if above != Some(self.hwnd) {
+                    let after = GetWindow(h, GW_HWNDPREV).unwrap_or(HWND_TOP);
+                    let _ = SetWindowPos(self.hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+                return;
             }
         }
     }
