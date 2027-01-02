@@ -18,8 +18,7 @@ const DEFAULT_DESK: &str = r"C:\Windows\Web\Wallpaper\Windows\img0.jpg";
 const DEFAULT_LOCK: &str = r"C:\Windows\Web\Screen\img100.jpg";
 
 pub enum Job {
-    /// `first`: just turned on, so the wallpaper in place is indeed not made by Holm.
-    Paint { sun: Sun, w: u32, h: u32, first: bool, desk: bool, lock: bool },
+    Paint { sun: Sun, w: u32, h: u32, desk: bool, lock: bool },
     Restore(OldWallpaper),
     RestoreLock(String),
 }
@@ -38,11 +37,7 @@ pub fn run(rx: Receiver<Job>, post: Post) {
                     let _ = set_lock(&file);
                 }
             }
-            Job::Paint { sun, w, h, first, mut desk, lock } => {
-                if desk && !first && current().is_ok_and(|c| !c.files.iter().any(|f| ours(&f.1))) {
-                    post.send(News::WallpaperTaken);
-                    desk = false;
-                }
+            Job::Paint { sun, w, h, desk, lock } => {
                 turn ^= 1;
                 let Some(file) = draw(sun, w, h, turn) else { continue };
                 if desk {
@@ -104,7 +99,9 @@ fn ours(path: &str) -> bool {
     let p = Path::new(path);
     let is = |s: Option<&std::ffi::OsStr>, start: &str| s.is_some_and(|s| s.to_string_lossy().starts_with(start));
     // Versions before 0.6 wrote `langit-N.bmp`.
-    (is(p.file_name(), "sky-") || is(p.file_name(), "langit-")) && is(p.parent().and_then(Path::file_name), "Holm")
+    let folder = p.parent().and_then(Path::file_name);
+    // ASUS laptops with an OLED screen keep replacing the wallpaper with their own copy of it, so that file holds Holm's picture too.
+    (is(p.file_name(), "sky-") || is(p.file_name(), "langit-")) && is(folder, "Holm") || is(folder, "AsusOLEDShifter")
 }
 
 fn desktop() -> Result<IDesktopWallpaper> {
@@ -189,6 +186,7 @@ mod tests {
             assert!(super::ours(&format!(r"C:\Users\a\AppData\Roaming\Holm\{name}")));
             assert!(!super::ours(&format!(r"C:\Users\a\Pictures\{name}")));
         }
+        assert!(super::ours(r"C:\Users\a\AppData\Local\Packages\x\LocalState\AsusOLEDShifter\Shift-SDC41A0#4&58d#{e6f0}-0.jpg"));
         assert!(!super::ours(""));
     }
 }

@@ -184,6 +184,8 @@ Your calendar link is stored as plain text in `holm.json`, and anyone who has it
 - Fajr uses the regular sound, because the adhan recording doesn't include the line that is specific to Fajr.
 - The Glass theme needs Windows 10 version 2004 or later. With this theme, the island doesn't show up in screenshots.
 - When the wallpaper or lock screen stops following the time, Holm restores your old picture. You need to turn slideshows and Windows Spotlight back on yourself.
+- While **Wallpaper follows the time** is on, Holm replaces any wallpaper you set elsewhere within 10 minutes. Turn it off first to use your own.
+- On ASUS laptops with OLED Shifter, turning it off sets the Windows default wallpaper, because OLED Shifter overwrites its copy of your old one.
 - Event times can be off by an hour for calendars in time zones that use daylight saving time.
 - Settings work with a keyboard but don't support screen readers yet.
 

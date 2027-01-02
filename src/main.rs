@@ -420,7 +420,7 @@ impl App {
             None => {
                 self.data.lock = Some(wallpaper::lock_image());
                 self.painted = None;
-                self.paint(false);
+                self.paint();
             }
         }
     }
@@ -434,12 +434,12 @@ impl App {
             None => {
                 self.data.wallpaper = wallpaper::current().ok();
                 self.painted = None;
-                self.paint(true);
+                self.paint();
             }
         }
     }
 
-    fn paint(&mut self, first: bool) {
+    fn paint(&mut self) {
         let turn = sys::unix().div_euclid(600);
         let (desk, lock) = (self.data.wallpaper.is_some(), self.data.lock.is_some());
         if !desk && !lock || self.painted == Some(turn) || cfg!(feature = "demo") {
@@ -448,7 +448,7 @@ impl App {
         self.painted = Some(turn);
         let m = screen().0;
         let (w, h) = ((m.right - m.left).max(1) as u32, (m.bottom - m.top).max(1) as u32);
-        let _ = self.painter.send(wallpaper::Job::Paint { sun: self.sun(), w, h, first, desk, lock });
+        let _ = self.painter.send(wallpaper::Job::Paint { sun: self.sun(), w, h, desk, lock });
     }
 
     fn save_note(&mut self) {
@@ -614,10 +614,6 @@ impl App {
                 self.changed();
                 self.show(Notice::Info(tr("Layar kunci nggak bisa diganti di PC ini", "This PC doesn't allow changing the lock screen"), String::new()), 5.0);
             }
-            News::WallpaperTaken => {
-                self.data.wallpaper = None;
-                self.changed();
-            }
         }
         self.dirty = true;
         self.panel_dirty = true;
@@ -709,7 +705,7 @@ impl App {
             }
         }
         if !hide {
-            self.paint(false);
+            self.paint();
         }
         widget::sync(self, self.data.widget && !hide);
         if !hide && self.ticks % 5 == 0 {

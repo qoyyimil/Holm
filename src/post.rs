@@ -18,8 +18,6 @@ pub enum News {
     Weather(Option<online::Weather>),
     Agenda(Result<Vec<online::Event>, &'static str>),
     Camera(Result<camera::Frame, String>),
-    /// The wallpaper was changed by hand in Windows.
-    WallpaperTaken,
     LockFailed,
 }
 
